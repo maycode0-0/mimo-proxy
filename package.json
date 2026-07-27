@@ -1,0 +1,29 @@
+{
+  "name": "mimo-proxy",
+  "version": "1.0.0",
+  "description": "修补 OpenAI 兼容流中的 tool_call 字段，适配 MiMoCode 类型校验",
+  "main": "proxy.js",
+  "scripts": {
+    "check": "node --check proxy.js && node --test",
+    "start": "node proxy.js",
+    "dev": "node proxy.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "undici": "^6.19.2"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+ssh://git@github.com/maycode0-0/mimo-proxy.git"
+  },
+  "bugs": {
+    "url": "https://github.com/maycode0-0/mimo-proxy/issues"
+  },
+  "homepage": "https://github.com/maycode0-0/mimo-proxy#readme",
+  "author": "maycode0-0",
+  "license": "MIT"
+}
