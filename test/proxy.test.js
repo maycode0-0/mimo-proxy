@@ -221,3 +221,78 @@ test('returns a structured 502 response when the upstream disconnects', async ()
     },
   });
 });
+
+test('does not apply the response timeout to an SSE stream after headers arrive', async () => {
+  const slowUpstream = http.createServer((req, res) => {
+    req.resume();
+    req.on('end', () => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.flushHeaders();
+      setTimeout(() => res.end('data: {"choices":[]}\n\n'), 100);
+    });
+  });
+  const slowUpstreamAddress = await listen(slowUpstream);
+  const app = createApp({
+    fetch,
+    logger: { error() {} },
+    targetUrl: `http://127.0.0.1:${slowUpstreamAddress.port}/v1/chat/completions`,
+    timeoutMs: 30,
+  });
+  const slowProxy = http.createServer(app);
+  const slowProxyAddress = await listen(slowProxy);
+
+  try {
+    const response = await fetch(
+      `http://127.0.0.1:${slowProxyAddress.port}/v1/chat/completions`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: '{}',
+      },
+    );
+
+    assert.equal(response.status, 200);
+    assert.equal(await response.text(), 'data: {"choices":[]}\n\n');
+  } finally {
+    await Promise.all([close(slowProxy), close(slowUpstream)]);
+  }
+});
+
+test('returns 504 when the upstream does not send response headers in time', async () => {
+  const stalledUpstream = http.createServer((req, res) => {
+    req.resume();
+    req.on('end', () => {
+      setTimeout(() => res.end('{"choices":[]}'), 100);
+    });
+  });
+  const stalledUpstreamAddress = await listen(stalledUpstream);
+  const app = createApp({
+    fetch,
+    logger: { error() {} },
+    targetUrl: `http://127.0.0.1:${stalledUpstreamAddress.port}/v1/chat/completions`,
+    timeoutMs: 30,
+  });
+  const timeoutProxy = http.createServer(app);
+  const timeoutProxyAddress = await listen(timeoutProxy);
+
+  try {
+    const response = await fetch(
+      `http://127.0.0.1:${timeoutProxyAddress.port}/v1/chat/completions`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: '{}',
+      },
+    );
+
+    assert.equal(response.status, 504);
+    assert.deepEqual(await response.json(), {
+      error: {
+        message: 'Upstream request timed out',
+        type: 'proxy_error',
+      },
+    });
+  } finally {
+    await Promise.all([close(timeoutProxy), close(stalledUpstream)]);
+  }
+});

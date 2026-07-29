@@ -249,6 +249,8 @@ function createApp(options = {}) {
     }, timeoutMs);
     timeout.unref?.();
 
+    const clearUpstreamTimeout = () => clearTimeout(timeout);
+
     const abortUpstream = () => controller.abort(new Error('Client disconnected'));
     const abortIfIncomplete = () => {
       if (!res.writableEnded) abortUpstream();
@@ -264,6 +266,10 @@ function createApp(options = {}) {
         body: req.body?.length ? req.body : undefined,
         signal: controller.signal,
       });
+
+      // The timeout limits how long the upstream may take to start responding.
+      // Streaming responses can legitimately remain open much longer.
+      clearUpstreamTimeout();
 
       res.status(upstreamRes.status);
       copyResponseHeaders(upstreamRes.headers, res);
@@ -299,7 +305,7 @@ function createApp(options = {}) {
         res.destroy();
       }
     } finally {
-      clearTimeout(timeout);
+      clearUpstreamTimeout();
       req.off('aborted', abortUpstream);
       res.off('close', abortIfIncomplete);
     }
