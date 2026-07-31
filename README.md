@@ -3,7 +3,7 @@
 ![Node.js](https://img.shields.io/badge/Node.js-%3E%3D18-339933?logo=node.js&logoColor=white)
 ![License](https://img.shields.io/badge/license-MIT-16a34a)
 
-MiMo Proxy 是一个面向 MiMoCode 的轻量 OpenAI 兼容代理。它位于 MiMoCode 与中转站之间，修补 Chat Completions 流中不完整的 `tool_calls`，并透明转发 Responses API。
+MiMo Proxy 是一个面向 MiMoCode 的轻量 OpenAI 兼容代理。推荐使用 Responses API；对于只支持 Chat Completions 的中转站，代理也能修补流中不完整的 `tool_calls`，作为兼容回退。
 
 本文档按实际操作顺序说明如何安装、替换不同中转站、配置 MiMoCode、验证连接和排查错误。
 
@@ -66,8 +66,8 @@ MiMo Proxy  http://127.0.0.1:3000
 
 | 检查项 | 要求 | 示例 |
 | --- | --- | --- |
-| Chat Completions | 必须提供完整接口地址 | `https://relay.example.com/v1/chat/completions` |
-| Responses API | 可选，MiMoCode 使用 Responses 时必须提供 | `https://relay.example.com/v1/responses` |
+| Responses API | 推荐，优先确认并提供完整接口地址 | `https://relay.example.com/v1/responses` |
+| Chat Completions | 可选，仅在中转站不支持 Responses 时作为回退 | `https://relay.example.com/v1/chat/completions` |
 | 鉴权方式 | 支持 `Authorization: Bearer <API_KEY>` | 大多数 OpenAI 兼容站点均支持 |
 | 流式格式 | 使用 `text/event-stream` 和 `data:` 事件 | Chat 流式响应 |
 | 模型名称 | 必须与中转站实际模型 ID 完全一致 | `gpt-5.6-sol` |
@@ -140,7 +140,7 @@ Proxy listening on 0.0.0.0:3000
 ### 5. 验证本地服务
 
 ```powershell
-curl.exe -i http://127.0.0.1:3000/v1/chat/completions
+curl.exe -i http://127.0.0.1:3000/v1/responses
 ```
 
 预期结果为 `405 Method Not Allowed`，并包含：
@@ -155,7 +155,7 @@ Allow: POST
 
 代码中只有 RouterTeam 是默认值，运行时可以通过环境变量切换到任何兼容站点，无需修改 `proxy.js`。
 
-### 场景 A：中转站同时支持 Chat 和 Responses
+### 场景 A：中转站同时支持 Chat 和 Responses（推荐）
 
 这是最完整的配置：
 
@@ -165,9 +165,9 @@ $env:RESPONSES_UPSTREAM_URL = 'https://relay.example.com/v1/responses'
 pnpm start
 ```
 
-建议始终显式填写两个地址。即使两个接口在同一域名，也能避免中转站使用特殊路径前缀时推导错误。
+建议始终显式填写两个地址，并在 MiMoCode 中优先使用 Responses API。即使两个接口在同一域名，也能避免中转站使用特殊路径前缀时推导错误。
 
-### 场景 B：中转站只支持 Chat Completions
+### 场景 B：中转站只支持 Chat Completions（兼容回退）
 
 只配置 Chat 地址：
 
@@ -247,7 +247,7 @@ pnpm start
 ~/.config/mimocode/mimocode.jsonc
 ```
 
-推荐从 Chat Completions 模式开始，兼容的中转站更多：
+推荐使用 OpenAI provider，通过 Responses API 调用中转站：
 
 ```jsonc
 {
@@ -255,7 +255,7 @@ pnpm start
   "model": "openai-any-router/your-model-id",
   "provider": {
     "openai-any-router": {
-      "npm": "@ai-sdk/openai-compatible",
+      "npm": "@ai-sdk/openai",
       "options": {
         "baseURL": "http://127.0.0.1:3000",
         "apiKey": "<YOUR_API_KEY>",
@@ -280,6 +280,8 @@ pnpm start
 | `your-model-id` | 中转站提供的真实模型 ID |
 | `Your Model` | MiMoCode 界面显示名称，可自定义 |
 
+`@ai-sdk/openai` 默认使用 Responses API。仅当中转站没有实现 Responses API 时，才改用场景 B 中的 `@ai-sdk/openai-compatible`，回退到 Chat Completions。
+
 MiMoCode 会把 API Key 放入请求的 Authorization 头，代理只转发该请求头，不需要在代理项目中保存 Key。
 
 修改配置后，建议退出并重新启动 MiMoCode，避免旧 provider 配置仍在内存中。
@@ -299,13 +301,13 @@ MiMoCode 会把 API Key 放入请求的 Authorization 头，代理只转发该�
 
 ## 🧭 推荐操作流程
 
-1. 在中转站控制台复制 Chat 和 Responses 的完整接口地址。
+1. 优先确认中转站支持 Responses API，并复制 Responses 的完整接口地址。
 2. 确认需要使用的模型 ID，不要使用仅用于显示的别名。
-3. 在启动代理的 Shell 中设置上游环境变量。
+3. 在启动代理的 Shell 中设置 `RESPONSES_UPSTREAM_URL`；如需兼容回退，再设置 `UPSTREAM_URL`。
 4. 启动代理并用 GET 请求确认本地端口返回 405。
 5. 在 MiMoCode 中把 `baseURL` 指向本地代理。
 6. 新建 MiMoCode 会话，先发送简单文本验证流式输出。
-7. 再执行一次会触发工具调用的任务，确认 `tool_calls` 校验正常。
+7. 再执行一次会触发工具调用的任务，确认 Responses 工具调用正常。
 
 ## 🔍 常见问题
 
@@ -315,8 +317,8 @@ MiMoCode 会把 API Key 放入请求的 Authorization 头，代理只转发该�
 
 1. MiMoCode 的 `baseURL` 是否为 `http://127.0.0.1:3000`。
 2. 是否运行了最新代理，而不是仍占用端口的旧进程。
-3. `UPSTREAM_URL` 是否包含完整的 `/chat/completions` 路径。
-4. 中转站是否真的支持 `/responses`。不支持时使用 Chat Compatible provider。
+3. `RESPONSES_UPSTREAM_URL` 是否包含完整的 `/responses` 路径。
+4. 中转站是否真的支持 `/responses`。不支持时才使用 Chat Compatible provider。
 5. 中转站是否要求额外路径前缀，并显式设置了两个上游地址。
 
 ### `401 Unauthorized` 或 `invalid_api_key`
